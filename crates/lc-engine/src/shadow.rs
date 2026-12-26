@@ -1012,7 +1012,7 @@ mod tests {
     use super::*;
 
     fn temp_store() -> (tempfile::TempDir, ShadowStore) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         let store = ShadowStore::new(dir.path());
         (dir, store)
     }
@@ -1120,7 +1120,7 @@ mod tests {
 
     #[test]
     fn quota_prunes_oldest_inactive() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         let mut store = ShadowStore::new(dir.path());
         store.max_bytes = 4096; // tiny quota
         let mk = |text: String| RememberCut {
@@ -1165,7 +1165,7 @@ mod windows_tests {
         // .tmp can fail with a non-AlreadyExists error; the fallback must do an
         // exclusive direct write. This reproduces the live "Mismatch" bug where
         // the body file never landed.
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         let path = dir.path().join("key.txt");
         let data = b"hello-window-shadow".to_vec();
         let first = write_new_file(&path, &data).expect("first write ok");
@@ -1185,7 +1185,7 @@ mod remember_live_tests {
 
     #[test]
     fn remember_81000_fresh_session_stores() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         let store = ShadowStore::new(dir.path().to_path_buf());
         let body = "M".repeat(81000);
         let info = store.remember_original(
@@ -1226,7 +1226,7 @@ mod remember_live_tests {
 
     #[test]
     fn private_directory_rejects_existing_non_directory() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         let file = dir.path().join("not-a-dir");
         std::fs::write(&file, b"x").unwrap();
         assert_eq!(
@@ -1237,7 +1237,7 @@ mod remember_live_tests {
 
     #[test]
     fn write_new_file_does_not_reuse_fixed_temp_name() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         let path = dir.path().join("body.txt");
         // A stale temp created by peers or an earlier crash must not block the
         // write: each attempt uses `<path>.<uuid>.tmp`.

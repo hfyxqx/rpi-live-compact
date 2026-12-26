@@ -31,6 +31,18 @@ pub mod telemetry;
 
 pub use controller::PAUSED;
 
+#[cfg(test)]
+pub(crate) fn test_tempdir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))
+            .expect("private tempdir permissions");
+    }
+    dir
+}
+
 /// A projected session item: `index` is its position in the projection,
 /// `source_id` the originating session entry id (empty string when unknown).
 #[derive(Debug, Clone)]

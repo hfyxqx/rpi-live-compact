@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn appends_and_rotates() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         // Point the log at the temp dir via the env override.
         std::env::set_var("PI_LIVE_COMPACT_LOG", dir.path().join("events.jsonl"));
         std::env::set_var("PI_LIVE_COMPACT_LOG_MAX_KB", "1");

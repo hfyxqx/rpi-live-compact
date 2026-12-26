@@ -470,7 +470,7 @@ pub(crate) mod tests {
     use serde_json::json;
 
     pub(crate) fn temp_store() -> (tempfile::TempDir, ShadowStore) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_tempdir();
         let store = ShadowStore::new(dir.path().to_path_buf());
         (dir, store)
     }

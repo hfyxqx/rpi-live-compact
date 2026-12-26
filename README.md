@@ -1,7 +1,7 @@
 # rpi-live-compact
 
-Live Compact × Penro Loop，移植自 [pi-live-compact](https://github.com/MerkyorLynn/pi-live-compact) v0.3.1，
-作为 rpi (pi-rust) 原生 `cdylib` 扩展运行。
+Live Compact × Penro Loop，移植自 MerkyorLynn 的 [pi-live-compact](https://github.com/MerkyorLynn/pi-live-compact) v0.3.1（MIT），
+作为 rpi (pi-rust) 原生 `cdylib` 扩展运行；本仓库为非官方 Rust/rpi 移植。
 
 ## 安装
 
@@ -114,7 +114,14 @@ python scripts/release_assets.py manifest --dist dist --name rpi-live-compact \
   --sdk-version 1.5.0 --plugin-abi 4
 ```
 
-## 许可
+## 许可与署名
 
-MIT（上游整体）；Penro Loop 部分 Apache-2.0，作者 Xiangjin Xie（arXiv:2612.27532）。
-见 `LICENSE`、`NOTICE`、`LICENSE-PENRO`。
+- **原项目**：[pi-live-compact](https://github.com/MerkyorLynn/pi-live-compact) v0.3.1，作者
+  **MerkyorLynn**，MIT License；本仓库的 Rust/rpi 移植修改同样以 MIT 发布，并保留原作者版权声明。
+- **本移植**：`rpi-live-compact`，由 **hfyxqx** 维护的非官方移植
+  （https://github.com/hfyxqx/rpi-live-compact），与原作者无隶属关系。
+- **Penro Loop 部分**：源自 Xiangjin Xie（向近，muzhi-xie）的
+  [Penro Loop v1.2.0](https://github.com/muzhi-xie/penro-loop)（[arXiv:2612.27532](https://arxiv.org/abs/2612.27532)），
+  按 Apache License 2.0 分发；相关源文件顶部带有 Apache-2.0 标注。
+- 完整条款与署名见 [`LICENSE`](LICENSE)、[`LICENSE-PENRO`](LICENSE-PENRO) 与 [`NOTICE`](NOTICE)；
+  `NOTICE` 保留了上游对 Penro Loop 与 DSH Live Compact 的原始归属声明。

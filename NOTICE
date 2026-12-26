@@ -1,3 +1,6 @@
+Upstream attribution notices
+============================
+
 Pi Live Compact 0.3.0 incorporates portions of Penro Loop v1.2.0
 by Xiangjin Xie (向近, muzhi-xie), https://github.com/muzhi-xie/penro-loop
 Penro Loop: The Endless Ascent Inside a Finite Context Window, arXiv:2612.27532.
@@ -10,3 +13,25 @@ ingress previews, model-tier protection and indexed recall. The original
 Live Compact code remains under the MIT license (LICENSE).
 
 This port adapts the ESM integration and safeguards from DSH Live Compact 1.2.4.
+
+rpi-live-compact port
+=====================
+
+`rpi-live-compact` is an unofficial Rust/rpi native port derived from
+`pi-live-compact` v0.3.1 by MerkyorLynn
+(https://github.com/MerkyorLynn/pi-live-compact, MIT License).
+
+Original author: MerkyorLynn <268568828+MerkyorLynn@users.noreply.github.com>
+Port author / maintainer: hfyxqx <hfyxqx@users.noreply.github.com>
+Port repository: https://github.com/hfyxqx/rpi-live-compact
+Copyright (c) 2026 hfyxqx for the Rust/rpi port modifications.
+
+License summary:
+- Original Live Compact code and this port's modifications are distributed
+  under the MIT License (see LICENSE), retaining the original copyright notice
+  of MerkyorLynn.
+- Portions derived from Penro Loop v1.2.0 by Xiangjin Xie remain under the
+  Apache License, Version 2.0 (see LICENSE-PENRO), with the attribution notices
+  above retained.
+- Files with Penro Loop derivation carry a short Apache-2.0 header at the top
+  of the source file.

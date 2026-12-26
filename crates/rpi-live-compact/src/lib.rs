@@ -1571,6 +1571,17 @@ extern "C" fn on_context_source(
                 return None;
             }
             let items = append_latest_user(current_items(state), data.get("latestUser"), state);
+            if let Some(last_user) = items
+                .iter()
+                .rev()
+                .find(|item| message_role(&item.message) == "user")
+            {
+                let uid = last_user.source_id.clone();
+                if state.last_user_source_id.as_deref() != Some(uid.as_str()) {
+                    state.last_user_source_id = Some(uid);
+                    state.controller.on_user_turn();
+                }
+            }
             let logical = logical_view(&items, &state.folds, &state.cuts);
             if logical.is_empty() {
                 return None;
@@ -3022,6 +3033,20 @@ mod tests {
         json!({"role": "user", "timestamp": timestamp, "editable": [{"block": 0, "text": text}]})
     }
 
+    fn call_context_source(input: Value) -> Value {
+        let text = input.to_string();
+        let mut out = StbString::empty();
+        let rc = on_context_source(
+            StbStringRef::from_str(&text),
+            &mut out,
+            std::ptr::null_mut(),
+        );
+        assert_eq!(rc, 0);
+        let output = unsafe { out.to_string_lossy() };
+        unsafe { plugin_free_string(out) };
+        serde_json::from_str(&output).unwrap()
+    }
+
     #[test]
     fn l2_hook_flow_cuts_large_result_and_replays_backup_card() {
         let _lock = HOOK_LOCK.lock().unwrap();
@@ -3170,11 +3195,7 @@ mod tests {
             let groups = groups_of(&items);
             assert_eq!(groups.len(), 3);
             let work = groups.iter().find(|group| group.id == "ra100").unwrap();
-            let fingerprint = lc_engine::shadow::sha256_hex(
-                serde_json::to_string(&json!([work.ids, work.messages]))
-                    .unwrap()
-                    .as_bytes(),
-            );
+            let fingerprint = lc_engine::fold::group_fingerprint(work);
             let mut spans = HashMap::new();
             spans.insert(work.id.clone(), fingerprint);
             state.controller.grant = Some(Grant {
@@ -3265,6 +3286,73 @@ mod tests {
                     .map(|f| f.len() == 1)
                     .unwrap_or(false)
         }));
+        *STATE.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn context_source_notice_grant_survives_transform_context_for_same_user() {
+        let _lock = HOOK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        *FAKE_HOST.lock().unwrap() = FakeHost {
+            usage: (11000.0, 12000.0),
+            appended: Vec::new(),
+            branch_entries: Vec::new(),
+        };
+        install_state(base_env(), unique_root("notice-order"));
+
+        let first = call_transform(json!({
+            "sessionId": "s1", "provider": "openai", "model": "glm-5.3",
+            "window": 12000, "estimatedTokens": 100,
+            "sources": [source_user(10, "start")]
+        }));
+        assert_eq!(first["action"], "continue");
+
+        call_message_end(json!({
+            "kind": "assistant", "role": "assistant", "api": "openai-completions",
+            "content": [{"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}],
+            "stopReason": "toolUse", "timestamp": 100
+        }));
+        let big = "y".repeat(60000);
+        call_message_end(json!({
+            "kind": "tool_result", "role": "toolResult", "toolCallId": "c1", "toolName": "bash",
+            "content": [{"type": "text", "text": big}], "isError": false, "timestamp": 105
+        }));
+
+        let notice = call_context_source(json!({
+            "sessionId": "s1", "provider": "openai", "model": "glm-5.3",
+            "window": 12000, "estimatedTokens": 11000,
+            "latestUser": source_user(200, "do next task")
+        }));
+        let notice_text = notice["value"]
+            .as_str()
+            .expect("fold notice should be issued");
+        assert_eq!(notice["action"], "handled");
+        assert!(notice_text.contains("<live_compact_notice>"));
+        assert!(notice_text.contains("ra100"));
+
+        call_transform(json!({
+            "sessionId": "s1", "provider": "openai", "model": "glm-5.3",
+            "window": 12000, "estimatedTokens": 11000,
+            "sources": [
+                source_user(10, "start"),
+                {"role": "assistant", "timestamp": 100},
+                {"role": "toolResult", "timestamp": 105, "toolCallId": "c1", "toolName": "bash", "editable": [{"block": 0, "text": big}]},
+                source_user(200, "do next task")
+            ]
+        }));
+
+        call_message_end(json!({
+            "kind": "assistant", "role": "assistant", "api": "openai-completions",
+            "content": [{"type": "toolCall", "id": "f1", "name": "live_compact_context",
+                         "arguments": {"action": "fold", "changes": [{"start_id": "ra100", "text": "folded work summary"}]}}],
+            "stopReason": "toolUse", "timestamp": 300
+        }));
+        let (done, error) = call_context_tool(
+            json!({"action": "fold", "changes": [{"start_id": "ra100", "text": "folded work summary"}]}),
+            "f1",
+        );
+        assert!(error.is_none(), "fold queue failed: {error:?}");
+        let queued: Value = serde_json::from_str(&done).unwrap();
+        assert_eq!(queued["details"]["boundary"], "turn_end");
         *STATE.lock().unwrap() = None;
     }
 

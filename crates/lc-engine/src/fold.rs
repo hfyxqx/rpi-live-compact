@@ -27,11 +27,32 @@ fn cue(text: &str) -> String {
     )
 }
 
-fn fingerprint(group: &Group) -> String {
+fn canonicalize(value: &serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut entries: Vec<(&String, &serde_json::Value)> = map.iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(b.0));
+            let mut out = serde_json::Map::new();
+            for (key, item) in entries {
+                out.insert(key.clone(), canonicalize(item));
+            }
+            serde_json::Value::Object(out)
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.iter().map(canonicalize).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+pub fn group_fingerprint(group: &Group) -> String {
     sha256_hex(
-        serde_json::to_string(&serde_json::json!([group.ids, group.messages]))
-            .unwrap()
-            .as_bytes(),
+        serde_json::to_string(&canonicalize(&serde_json::json!([
+            group.ids,
+            group.messages
+        ])))
+        .unwrap()
+        .as_bytes(),
     )
 }
 
@@ -264,7 +285,7 @@ pub fn make_grant(
             break;
         }
         let stale = prior
-            .map(|p| p.spans.get(&g.id) != Some(&fingerprint(g)))
+            .map(|p| p.spans.get(&g.id) != Some(&group_fingerprint(g)))
             .unwrap_or(false);
         if !g.complete || !allowed.contains(&g.id) || stale {
             run.clear();
@@ -347,7 +368,7 @@ pub fn make_grant(
     }
     let spans: HashMap<String, String> = shown
         .iter()
-        .map(|g| (g.id.clone(), fingerprint(g)))
+        .map(|g| (g.id.clone(), group_fingerprint(g)))
         .collect();
     let authorized_ids: Vec<String> = decision
         .authorized_ids
@@ -514,7 +535,7 @@ pub fn plan_fold(
         for g in span {
             if !g.complete
                 || g.kind != span[0].kind
-                || grant.spans.get(&g.id) != Some(&fingerprint(g))
+                || grant.spans.get(&g.id) != Some(&group_fingerprint(g))
             {
                 return Err("Protected or stale range".into());
             }
@@ -761,7 +782,11 @@ pub fn prefix_key(groups: &[Group]) -> String {
         .iter()
         .map(|g| serde_json::json!([g.ids, g.messages]))
         .collect();
-    sha256_hex(serde_json::to_string(&payload).unwrap().as_bytes())
+    sha256_hex(
+        serde_json::to_string(&canonicalize(&serde_json::Value::Array(payload)))
+            .unwrap()
+            .as_bytes(),
+    )
 }
 
 /// rpi adaptation: each draft names the entry to rewrite at the turn boundary.
@@ -930,6 +955,31 @@ mod tests {
         let groups = groups_of(&items);
         assert_eq!(prefix_key(&groups), prefix_key(&groups));
         assert_eq!(prefix_key(&groups).len(), 64);
+    }
+
+    #[test]
+    fn prefix_key_ignores_json_object_key_order() {
+        let mut first = serde_json::Map::new();
+        first.insert("role".into(), json!("user"));
+        first.insert("content".into(), json!([{"type": "text", "text": "hi"}]));
+        let mut second = serde_json::Map::new();
+        second.insert("content".into(), json!([{"type": "text", "text": "hi"}]));
+        second.insert("role".into(), json!("user"));
+        let make = |message: serde_json::Value| {
+            let items = vec![Item {
+                index: 0,
+                source_id: "u1".into(),
+                message,
+            }];
+            groups_of(&items).remove(0)
+        };
+        let a = make(serde_json::Value::Object(first));
+        let b = make(serde_json::Value::Object(second));
+        assert_eq!(
+            prefix_key(std::slice::from_ref(&a)),
+            prefix_key(std::slice::from_ref(&b))
+        );
+        assert_eq!(group_fingerprint(&a), group_fingerprint(&b));
     }
 
     #[test]

@@ -5,10 +5,10 @@ Live Compact × Penro Loop，移植自 [pi-live-compact](https://github.com/Merk
 
 ## 安装
 
-发布预编译 Release 后（将 `OWNER/REPO` 替换为实际 GitHub 仓库）：
+发布预编译 Release 后：
 
 ```bash
-rpi install rpi-live-compact --github OWNER/REPO
+rpi install rpi-live-compact --github hfyxqx/rpi-live-compact
 ```
 
 本地开发构建：
@@ -48,8 +48,8 @@ rpi dev --no-watch -P rpi-live-compact
 ## 结构
 
 - `crates/lc-engine` — 纯逻辑引擎（无宿主依赖）：L1 入口归档、L2 本地剪裁、L3 阶段折叠、
-  penro-policy、shadow v3 存储、recall、compaction 记账。93 个单元/回归测试。
-- `crates/rpi-live-compact` — rpi ABI 胶水层（cdylib，库名 `rpi_live_compact`，10 个测试，
+  penro-policy、shadow v3 存储、recall、compaction 记账。94 个单元/回归测试。
+- `crates/rpi-live-compact` — rpi ABI 胶水层（cdylib，库名 `rpi_live_compact`，11 个测试，
   含假宿主驱动的完整钩子链路）。
 - `scripts/release_assets.py` — 生成平台扁平归档、校验哈希并合并 `rpi-extension.json` 发布清单。
 - `.github/workflows/ci.yml` — Linux/macOS/Windows 的 fmt、clippy、test、release build。
@@ -100,7 +100,7 @@ Windows 本机若 Git 的 `link.exe` 劫持 MSVC 链接器，请在自己的环�
 2. 提交并打 tag：`rpi-live-compact-v<version>`。
 3. 推送 tag 触发 `.github/workflows/release.yml`：构建五平台动态库，生成扁平归档和
    `rpi-extension.json` 发布清单，先上传归档再上传清单，最后公开 Release。
-4. 在干净环境验证：`rpi install rpi-live-compact --github OWNER/REPO --version <version>`。
+4. 在干净环境验证：`rpi install rpi-live-compact --github hfyxqx/rpi-live-compact --version <version>`。
 5. 按 rpi 目录提交指南使用目录 MCP 预检并提交审核。
 
 本地验证清单生成脚本：
@@ -109,7 +109,7 @@ Windows 本机若 Git 的 `link.exe` 劫持 MSVC 链接器，请在自己的环�
 python scripts/release_assets.py package --library <path-to-dll> \
   --target x86_64-pc-windows-msvc --name rpi-live-compact --version 0.1.0 --outdir dist
 python scripts/release_assets.py manifest --dist dist --name rpi-live-compact \
-  --version 0.1.0 --repository https://github.com/OWNER/REPO \
+  --version 0.1.0 --repository https://github.com/hfyxqx/rpi-live-compact \
   --tag rpi-live-compact-v0.1.0 --commit <40-hex-sha> \
   --sdk-version 1.5.0 --plugin-abi 4
 ```

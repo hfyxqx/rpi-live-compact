@@ -1,0 +1,25 @@
+[package]
+name = "rpi-live-compact"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "rpi native cdylib extension: Live Compact x Penro Loop (port of pi-live-compact v0.3.1)"
+
+[package.metadata.rpi.prebuilt]
+supported-targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+name = "rpi_live_compact"
+path = "src/lib.rs"
+
+[dependencies]
+lc-engine = { path = "../lc-engine" }
+rpi-plugin-sdk = "=1.5.0"
+serde_json = { workspace = true }

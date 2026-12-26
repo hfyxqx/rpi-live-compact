@@ -1,0 +1,20 @@
+[package]
+name = "lc-engine"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Live Compact x Penro Loop engine, ported from pi-live-compact v0.3.1 (pure logic, no host deps)"
+
+[lib]
+name = "lc_engine"
+path = "src/lib.rs"
+
+[dependencies]
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+regex = { workspace = true }
+uuid = { workspace = true }
+libc = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

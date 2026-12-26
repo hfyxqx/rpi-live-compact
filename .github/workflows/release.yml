@@ -1,0 +1,113 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "rpi-live-compact-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            library: rpi_live_compact.dll
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            library: librpi_live_compact.so
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            library: librpi_live_compact.so
+            linker: aarch64-linux-gnu-gcc
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            library: librpi_live_compact.dylib
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            library: librpi_live_compact.dylib
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Linux ARM64 cross linker
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+      - name: Build release library
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: ${{ matrix.linker }}
+        run: cargo build --release --locked -p rpi-live-compact --target ${{ matrix.target }}
+      - name: Package archive
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#rpi-live-compact-v}"
+          python scripts/release_assets.py package \
+            --library "target/${{ matrix.target }}/release/${{ matrix.library }}" \
+            --target "${{ matrix.target }}" \
+            --name rpi-live-compact \
+            --version "$VERSION" \
+            --outdir dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: bundle-*
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate manifest and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#rpi-live-compact-v}"
+          CARGO_VERSION=$(python -c 'import tomllib; print(tomllib.load(open("crates/rpi-live-compact/Cargo.toml", "rb"))["package"]["version"])')
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "tag version $VERSION does not match Cargo version $CARGO_VERSION" >&2
+            exit 1
+          fi
+          python scripts/release_assets.py manifest \
+            --dist dist \
+            --name rpi-live-compact \
+            --version "$VERSION" \
+            --repository "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --tag "$GITHUB_REF_NAME" \
+            --commit "$GITHUB_SHA" \
+            --sdk-version 1.5.0 \
+            --plugin-abi 4 \
+            --output dist/rpi-extension.json
+          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --generate-notes
+          find dist -maxdepth 1 -type f \( -name '*.zip' -o -name '*.tar.gz' \) -print0 | xargs -0 gh release upload "$GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" dist/rpi-extension.json
+          gh release edit "$GITHUB_REF_NAME" --draft=false

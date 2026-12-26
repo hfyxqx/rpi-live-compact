@@ -1,0 +1,15 @@
+{
+  "name": "rpi-live-compact",
+  "description": "融合 Live Compact 与 Penro Loop 的上下文压缩扩展：归档大工具结果、剪裁已完成任务、折叠阶段上下文，并支持召回、会话持久化、状态栏与面板。",
+  "descriptionEn": "Context compaction extension combining Live Compact and Penro Loop: archive large tool results, trim finished tasks, fold completed stages, with recall, session persistence, status bar and panel.",
+  "version": "0.1.0",
+  "type": "extension",
+  "license": "MIT",
+  "targets": [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin"
+  ]
+}

@@ -5,6 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -963,7 +966,6 @@ fn write_new_file(path: &Path, data: &[u8]) -> Result<bool, ShadowErr> {
             .map_err(|e| ShadowErr::InvalidRecord(e.to_string()))?;
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600));
         }
         std::io::Write::write_all(&mut file, data)

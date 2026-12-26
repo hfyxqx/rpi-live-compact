@@ -1,9 +1,9 @@
 [package]
 name = "rpi-live-compact"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
-description = "rpi native cdylib extension: Live Compact x Penro Loop (port of pi-live-compact v0.3.1)"
+description = "rpi native cdylib extension: Live Compact x Penro Loop (port of pi-live-compact v0.3.3)"
 
 [package.metadata.rpi.prebuilt]
 supported-targets = [

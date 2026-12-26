@@ -18,7 +18,7 @@ rpi-live-compact port
 =====================
 
 `rpi-live-compact` is an unofficial Rust/rpi native port derived from
-`pi-live-compact` v0.3.1 by MerkyorLynn
+`pi-live-compact` v0.3.3 by MerkyorLynn
 (https://github.com/MerkyorLynn/pi-live-compact, MIT License).
 
 Original author: MerkyorLynn <268568828+MerkyorLynn@users.noreply.github.com>

@@ -1,9 +1,9 @@
 [package]
 name = "lc-engine"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
-description = "Live Compact x Penro Loop engine, ported from pi-live-compact v0.3.1 (pure logic, no host deps)"
+description = "Live Compact x Penro Loop engine, ported from pi-live-compact v0.3.3 (pure logic, no host deps)"
 
 [lib]
 name = "lc_engine"

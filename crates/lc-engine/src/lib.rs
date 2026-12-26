@@ -1,5 +1,5 @@
 //! Live Compact × Penro Loop engine — pure-logic port of
-//! https://github.com/MerkyorLynn/pi-live-compact v0.3.1 (MIT; Penro portions
+//! https://github.com/MerkyorLynn/pi-live-compact v0.3.3 (MIT; Penro portions
 //! Apache-2.0 by Xiangjin Xie, arXiv:2612.27532).
 //!
 //! No host dependencies: everything operates on Pi-shaped `serde_json::Value`

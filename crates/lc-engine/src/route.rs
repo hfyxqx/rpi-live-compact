@@ -183,6 +183,41 @@ fn responses_api(api: &str) -> bool {
         .is_match(api)
 }
 
+// @earendil-works/pi-ai stores plain OpenAI-completions reasoning field names
+// in thinkingSignature so replay re-emits the same plain text field.
+fn plain_reasoning_field(value: &str) -> bool {
+    matches!(value, "reasoning_content" | "reasoning" | "reasoning_text")
+}
+
+fn signed_thinking_signature(value: Option<&serde_json::Value>, api: &str) -> bool {
+    let Some(value) = value.and_then(|v| v.as_str()) else {
+        return false;
+    };
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if api != "openai-completions" {
+        return true;
+    }
+    if plain_reasoning_field(trimmed) {
+        return false;
+    }
+    // pi-ai encodes OpenRouter reasoning_details as a JSON array and Copilot
+    // reasoning_opaque as a JSON object inside thinkingSignature.
+    if trimmed.starts_with('[') {
+        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            if let Some(items) = parsed.as_array() {
+                if !items.is_empty() {
+                    return protected_details(&serde_json::json!({"reasoning_details": items}));
+                }
+            }
+        }
+        return true;
+    }
+    true
+}
+
 fn protected_details(value: &serde_json::Value) -> bool {
     if present(value.get("reasoning_opaque")) {
         return true;
@@ -207,7 +242,7 @@ fn protected_details(value: &serde_json::Value) -> bool {
     false
 }
 
-fn signed_block(block: &serde_json::Value) -> bool {
+fn signed_block(block: &serde_json::Value, api: &str) -> bool {
     let Some(block) = block.as_object() else {
         return false;
     };
@@ -223,15 +258,10 @@ fn signed_block(block: &serde_json::Value) -> bool {
     }
     matches!(ty, "thinking" | "reasoning" | "reasoning.encrypted")
         && (block.get("redacted").and_then(|v| v.as_bool()) == Some(true)
-            || [
-                "signature",
-                "thinkingSignature",
-                "encrypted_content",
-                "encryptedContent",
-                "data",
-            ]
-            .iter()
-            .any(|key| present(block.get(*key))))
+            || signed_thinking_signature(block.get("thinkingSignature"), api)
+            || ["signature", "encrypted_content", "encryptedContent", "data"]
+                .iter()
+                .any(|key| present(block.get(*key))))
 }
 
 // Some adapters carry pi-ai v2 replay metadata outside the visible blocks.
@@ -279,7 +309,7 @@ fn protected_replay(message: &serde_json::Value) -> bool {
         if Some(bt) != c.get("type").and_then(|v| v.as_str()) {
             return false;
         }
-        if bt == "reasoning" && signed_block(b) {
+        if bt == "reasoning" && signed_block(b, api) {
             any_reasoning_signed = true;
         }
     }
@@ -299,7 +329,7 @@ fn protected_message(message: &serde_json::Value) -> bool {
     let api = message.get("api").and_then(|v| v.as_str()).unwrap_or("");
     let google = api == "google-generative-ai" || api == "google-vertex";
     content.iter().any(|block| {
-        if signed_block(block) {
+        if signed_block(block, api) {
             return true;
         }
         // Google stores a thought signature here. Other APIs use textSignature for ordinary IDs.
@@ -419,6 +449,90 @@ mod tests {
             append_only_reason(GuardMode::Auto, "m", "google-generative-ai", &msgs),
             Some("protected-replay")
         );
+    }
+
+    #[test]
+    fn openai_completions_plain_reasoning_fields_are_not_protected() {
+        let check = |block: serde_json::Value, api: &str| {
+            let mut message = json!({"role": "assistant", "content": [block]});
+            if !api.is_empty() {
+                message["api"] = json!(api);
+            }
+            append_only_reason(GuardMode::Auto, "", api, &[message])
+        };
+        for field in [
+            "reasoning_content",
+            "reasoning",
+            "reasoning_text",
+            " reasoning_content ",
+        ] {
+            let block = json!({
+                "type": "thinking",
+                "thinking": "plain chain of thought",
+                "thinkingSignature": field
+            });
+            assert_eq!(
+                check(block.clone(), "openai-completions"),
+                None,
+                "field {field:?} should be plain"
+            );
+            assert_eq!(
+                check(block.clone(), "anthropic-messages"),
+                Some("protected-replay")
+            );
+            assert_eq!(check(block, ""), Some("protected-replay"));
+        }
+        let plain_details = json!([
+            {"type": "reasoning.text", "text": "plain"},
+            {"type": "reasoning.summary", "summary": "ok"}
+        ])
+        .to_string();
+        assert_eq!(
+            check(
+                json!({"type": "thinking", "thinking": "x", "thinkingSignature": plain_details}),
+                "openai-completions"
+            ),
+            None
+        );
+        let encrypted_details =
+            json!([{"type": "reasoning.encrypted", "data": "ciphertext"}]).to_string();
+        assert_eq!(
+            check(
+                json!({"type": "thinking", "thinking": "x", "thinkingSignature": encrypted_details}),
+                "openai-completions"
+            ),
+            Some("protected-replay")
+        );
+        let signed_details = json!([
+            {"type": "reasoning.text", "text": "x", "signature": "sig-1"}
+        ])
+        .to_string();
+        assert_eq!(
+            check(
+                json!({"type": "thinking", "thinking": "x", "thinkingSignature": signed_details}),
+                "openai-completions"
+            ),
+            Some("protected-replay")
+        );
+        let opaque_object = json!({
+            "field": "reasoning_content",
+            "reasoning_opaque": "opaque-token"
+        })
+        .to_string();
+        for signature in [
+            opaque_object,
+            "[broken".to_string(),
+            "[]".to_string(),
+            "opaque-blob".to_string(),
+        ] {
+            assert_eq!(
+                check(
+                    json!({"type": "thinking", "thinking": "x", "thinkingSignature": signature}),
+                    "openai-completions"
+                ),
+                Some("protected-replay")
+            );
+        }
     }
 
     #[test]

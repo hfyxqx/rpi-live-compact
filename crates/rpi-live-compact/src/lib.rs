@@ -1,6 +1,6 @@
 //! rpi native cdylib plugin: Live Compact × Penro Loop.
 //!
-//! Port of the pi-live-compact v0.3.1 extension (MIT; Penro portions
+//! Port of the pi-live-compact v0.3.3 extension (MIT; Penro portions
 //! Apache-2.0 by Xiangjin Xie) onto the rpi plugin ABI.
 //!
 //! Host-capability mapping:
@@ -1075,6 +1075,8 @@ fn live_badge(state: &PluginState) -> (String, String, String, String) {
         "disabled"
     } else if state.frozen {
         "frozen"
+    } else if state.guard_reason.is_some() {
+        "append-only"
     } else if c.grant.is_some() {
         "notice"
     } else {
@@ -1423,7 +1425,11 @@ extern "C" fn on_tool_result(
                 );
                 if let Some((result, saved, path)) = ingress::offload(&ev, &ctx, &state.store) {
                     final_content = result.content.clone();
-                    patch = Some(json!({"content": result.content}));
+                    let mut tool_patch = json!({"content": result.content});
+                    if let Some(structured) = &result.structured_content {
+                        tool_patch["structuredContent"] = structured.clone();
+                    }
+                    patch = Some(tool_patch);
                     state.controller.record_offload(
                         &format!("ingress:{tool_call_id}"),
                         saved,
@@ -1504,7 +1510,11 @@ extern "C" fn on_transform_context(
             configure_controller(state, estimated, window);
 
             let base_items = items_from_sources(&sources, state);
+            let previous_guard = state.guard_reason;
             state.guard_reason = compute_guard(state, &base_items);
+            if state.guard_reason != previous_guard {
+                refresh_status(state);
+            }
 
             if let Some(last_user) = base_items
                 .iter()
@@ -1587,12 +1597,20 @@ extern "C" fn on_context_source(
                 return None;
             }
             let guard = compute_guard(state, &logical);
+            let previous_guard = state.guard_reason;
             state.guard_reason = guard;
             if guard.is_some() {
                 state.controller.invalidate();
+                if state.guard_reason != previous_guard {
+                    refresh_status(state);
+                }
                 return None;
             }
-            state.controller.notice(&logical)
+            let notice = state.controller.notice(&logical);
+            if state.guard_reason != previous_guard || notice.is_some() {
+                refresh_status(state);
+            }
+            notice
         });
         let response = match notice {
             Some(Some(text)) if !text.trim().is_empty() => {
@@ -1883,6 +1901,7 @@ extern "C" fn on_model_select(
                     }
                 }
             }
+            state.guard_reason = None;
             let usage = state.last_usage;
             configure_controller(
                 state,
@@ -3420,6 +3439,130 @@ mod tests {
             snapshot.8,
             "panel preference should register the UI component"
         );
+        *STATE.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn builtin_structured_content_offloads_and_patch_preserves_payload() {
+        let _lock = HOOK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        *FAKE_HOST.lock().unwrap() = FakeHost {
+            usage: (75000.0, 200000.0),
+            appended: Vec::new(),
+            branch_entries: Vec::new(),
+        };
+        let mut env = base_env();
+        env.ingress_offload = true;
+        env.stage_fold = false;
+        install_state(env, unique_root("structured-content"));
+        let first = call_transform(json!({
+            "sessionId": "s1", "provider": "openai", "model": "glm-5.3",
+            "window": 200000, "estimatedTokens": 100,
+            "sources": [source_user(10, "go")]
+        }));
+        assert_eq!(first["action"], "continue");
+        let big = "A1B2c3".repeat(13654);
+        let structured = json!({"output": big, "truncated": false, "exit_code": 0});
+        let patched = call_tool_result(json!({
+            "toolCallId": "pi111-bash",
+            "toolName": "bash",
+            "input": {"command": "cat big.txt"},
+            "content": [{"type": "text", "text": big}],
+            "details": {"exitCode": 0},
+            "isError": false,
+            "structuredContent": structured
+        }));
+        assert!(patched["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("[shadow:ingress:pi111-bash]")));
+        assert_eq!(patched["structuredContent"], structured);
+        let skipped = call_tool_result(json!({
+            "toolCallId": "custom-structured",
+            "toolName": "custom_mcp",
+            "input": {},
+            "content": [{"type": "text", "text": big}],
+            "details": {},
+            "isError": false,
+            "structuredContent": {"output": big}
+        }));
+        assert_eq!(skipped, json!({}));
+        *STATE.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn status_badge_marks_only_guarded_routes_append_only() {
+        let _lock = HOOK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        *FAKE_HOST.lock().unwrap() = FakeHost {
+            usage: (180000.0, 200000.0),
+            appended: Vec::new(),
+            branch_entries: Vec::new(),
+        };
+        let mut env = base_env();
+        env.stage_fold = false;
+        env.append_only_guard = GuardMode::Auto;
+        install_state(env, unique_root("append-badge"));
+        let first = call_transform(json!({
+            "sessionId": "s1", "provider": "openai", "model": "hy4-flash",
+            "window": 200000, "estimatedTokens": 75000,
+            "sources": [source_user(10, "start")]
+        }));
+        assert_eq!(first["action"], "continue");
+        call_message_end(json!({
+            "kind": "assistant", "role": "assistant", "api": "openai-completions",
+            "content": [
+                {"type": "thinking", "thinking": "plan", "thinkingSignature": "reasoning_content"},
+                {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}
+            ],
+            "stopReason": "toolUse", "timestamp": 100
+        }));
+        call_transform(json!({
+            "sessionId": "s1", "provider": "openai", "model": "hy4-flash",
+            "window": 200000, "estimatedTokens": 75000,
+            "sources": [
+                source_user(10, "start"),
+                {"role": "assistant", "timestamp": 100},
+                {"role": "toolResult", "timestamp": 105, "toolCallId": "c1", "toolName": "bash", "editable": [{"block": 0, "text": "ok"}]}
+            ]
+        }));
+        with_state(|state| {
+            assert!(state.guard_reason.is_none());
+            assert!(!status_line(state).contains("append-only"));
+            assert!(!panel_lines(state).contains("append-only"));
+        })
+        .unwrap();
+        call_message_end(json!({
+            "kind": "assistant", "role": "assistant", "api": "anthropic-messages",
+            "content": [{"type": "thinking", "thinking": "secret", "thinkingSignature": "anthropic-sig"}],
+            "stopReason": "stop", "timestamp": 200
+        }));
+        call_transform(json!({
+            "sessionId": "s1", "provider": "anthropic", "model": "claude-x",
+            "window": 200000, "estimatedTokens": 190000,
+            "sources": [
+                source_user(10, "start"),
+                {"role": "assistant", "timestamp": 100},
+                {"role": "toolResult", "timestamp": 105, "toolCallId": "c1", "toolName": "bash", "editable": [{"block": 0, "text": "ok"}]},
+                source_user(150, "next"),
+                {"role": "assistant", "timestamp": 200}
+            ]
+        }));
+        with_state(|state| {
+            assert_eq!(state.guard_reason, Some("protected-replay"));
+            assert!(status_line(state).contains("append-only"));
+            assert!(panel_lines(state).contains("append-only"));
+            let (_, badge, _, _) = live_badge(state);
+            assert_eq!(badge, "append-only");
+        })
+        .unwrap();
+        let event = rpi_plugin_sdk::StablePluginEvent::data(
+            rpi_plugin_sdk::EventTag::ModelSelect,
+            StbString::from_string(json!({"model": {"id": "claude-x", "provider": "anthropic", "api": "anthropic-messages"}}).to_string()),
+        );
+        assert_eq!(on_model_select(event, std::ptr::null_mut()), 0);
+        with_state(|state| {
+            assert!(state.guard_reason.is_none());
+            assert!(!status_line(state).contains("append-only"));
+        })
+        .unwrap();
         *STATE.lock().unwrap() = None;
     }
 

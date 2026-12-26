@@ -197,6 +197,23 @@ fn excerpt(lines: &[&str]) -> String {
     parts.join("\n")
 }
 
+pub(crate) fn allow_structured_content(
+    name: &str,
+    structured_content: Option<&serde_json::Value>,
+) -> bool {
+    let Some(value) = structured_content else {
+        return true;
+    };
+    match name {
+        "read" => value.is_string(),
+        "bash" | "powershell" => value
+            .as_object()
+            .and_then(|object| object.get("output"))
+            .is_some_and(serde_json::Value::is_string),
+        _ => false,
+    }
+}
+
 fn pressure_candidate(ev: &IngressEvent) -> bool {
     if !PRESSURE_TOOLS.contains(&ev.tool_name.as_str()) || ev.content.len() != 1 || ev.is_error {
         return false;
@@ -249,6 +266,7 @@ pub struct IngressCtx<'a> {
 pub struct IngressResult {
     pub content: Vec<serde_json::Value>,
     pub details: serde_json::Value,
+    pub structured_content: Option<serde_json::Value>,
 }
 
 pub fn compute_bash_ingress_threshold_dbg(
@@ -299,7 +317,7 @@ pub fn offload(
     if !valid_archive_id("ingress", &ev.tool_call_id) || ev.parent_tool_call_id.is_some() {
         return None;
     }
-    if ev.structured_content.is_some() {
+    if !allow_structured_content(&ev.tool_name, ev.structured_content.as_ref()) {
         return None;
     }
     if EXCLUDED.contains(&ev.tool_name.as_str()) {
@@ -458,6 +476,7 @@ pub fn offload(
         IngressResult {
             content: vec![serde_json::json!({"type": "text", "text": preview})],
             details: ev.details.clone(),
+            structured_content: ev.structured_content.clone(),
         },
         saved,
         backup.path.unwrap_or_default(),
@@ -597,6 +616,91 @@ mod plugin_parity_tests {
     use super::*;
     use crate::ingress::tests::{ctx, temp_store};
     use serde_json::json;
+
+    #[test]
+    fn builtin_text_structured_content_offloads_and_preserves_payload() {
+        let (_dir, store) = temp_store();
+        let settings = EnvSettings::from_env();
+        let raw = "A1B2c3".repeat(13654);
+        let long_read = "z".repeat(60000);
+        let cases = [
+            (
+                "pi111-bash",
+                "bash",
+                raw.clone(),
+                json!({"output": raw.clone(), "truncated": false, "exit_code": 0, "wall_time_seconds": 0.1}),
+            ),
+            (
+                "pi111-ps",
+                "powershell",
+                raw.clone(),
+                json!({"output": raw.clone(), "truncated": false, "exit_code": 0}),
+            ),
+            (
+                "pi111-read",
+                "read",
+                long_read.clone(),
+                json!(long_read.clone()),
+            ),
+        ];
+        for (id, tool, body, structured) in cases {
+            let ev = IngressEvent {
+                tool_name: tool.into(),
+                tool_call_id: id.into(),
+                input: json!({"command": "cat file"}),
+                content: vec![json!({"type": "text", "text": body})],
+                details: json!({"exitCode": 0}),
+                is_error: false,
+                parent_tool_call_id: None,
+                structured_content: Some(structured.clone()),
+            };
+            let (res, _saved, _path) = offload(&ev, &ctx(&settings, store.root.as_path()), &store)
+                .unwrap_or_else(|| panic!("{tool} should offload"));
+            assert!(
+                res.content[0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!("[shadow:ingress:{id}]")),
+                "{tool} should produce preview"
+            );
+            assert_eq!(
+                res.structured_content,
+                Some(structured),
+                "{tool} preserves payload"
+            );
+        }
+        let skip_cases = [
+            (
+                "skip-custom",
+                "custom_mcp",
+                raw.clone(),
+                json!({"output": raw.clone()}),
+            ),
+            (
+                "skip-read-obj",
+                "read",
+                long_read.clone(),
+                json!({"lines": []}),
+            ),
+            ("skip-bash-num", "bash", raw.clone(), json!({"output": 123})),
+        ];
+        for (id, tool, body, structured) in skip_cases {
+            let ev = IngressEvent {
+                tool_name: tool.into(),
+                tool_call_id: id.into(),
+                input: json!({"command": "cat file"}),
+                content: vec![json!({"type": "text", "text": body})],
+                details: json!({"exitCode": 0}),
+                is_error: false,
+                parent_tool_call_id: None,
+                structured_content: Some(structured),
+            };
+            assert!(
+                offload(&ev, &ctx(&settings, store.root.as_path()), &store).is_none(),
+                "{id} must stay skipped"
+            );
+        }
+    }
 
     #[test]
     fn bash_head_output_offloads_like_plugin() {
